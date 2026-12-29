@@ -1,6 +1,6 @@
 # ==============================================================================
 # POWERLEVEL10K - TOKYO NIGHT EDITION (24-BIT TRUECOLOR)
-# Tuned for CachyOS & KDE Konsole
+# Tuned for KDE Konsole & Linux
 # Palette:
 #   Night BG:  #1a1b26 | Storm BG: #24283b | Surface: #3b4261 | Slate: #565f89
 #   FG:        #c0caf5 | Indigo:   #7aa2f7 | Cyan:    #7dcfff | Mint:  #9ece6a
@@ -353,7 +353,7 @@
     # --- Transient & Instant Prompt ---
     typeset -g POWERLEVEL9K_TRANSIENT_PROMPT=always
 
-    # Keep quiet instant prompt so CachyOS's p10k-instant-prompt cache never
+    # Keep quiet instant prompt so p10k-instant-prompt cache never
     # emits console-output warnings when the interactive greeting banner runs.
     typeset -g POWERLEVEL9K_INSTANT_PROMPT=quiet
 

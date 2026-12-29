@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# TOKYO NIGHT CUSTOMIZATION SUITE FOR CACHYOS / KDE KONSOLE
+# TOKYO NIGHT CUSTOMIZATION SUITE FOR KDE KONSOLE
 # Safe, idempotent, manifest-tracked installer.
 # ==============================================================================
 
@@ -8,7 +8,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 THEMES_DIR="${SCRIPT_DIR}/themes"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tokyo-night-cachyos"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE_DIR="${STATE_ROOT}/tokyo-night-konsole"
+LEGACY_STATE_DIR="${STATE_ROOT}/tokyo-night-cachyos"
 BACKUP_DIR="${STATE_DIR}/original-backup"
 MANIFEST_FILE="${STATE_DIR}/manifest.tsv"
 
@@ -29,7 +31,7 @@ SKIPPED_COMPONENTS=()
 print_banner() {
     printf '%s\n' "${C_INDIGO}"
     printf '  ╭─────────────────────────────────────────────────────────────╮\n'
-    printf '  │           TOKYO NIGHT SUITE FOR CACHYOS & KONSOLE           │\n'
+    printf '  │              TOKYO NIGHT SUITE FOR KDE KONSOLE              │\n'
     printf '  │       Konsole + Powerlevel10k + Bat + Micro + Fastfetch     │\n'
     printf '  ╰─────────────────────────────────────────────────────────────╯\n'
     printf '%s\n' "${C_RESET}"
@@ -212,29 +214,45 @@ configure_micro() {
 
     if command -v jq &>/dev/null; then
         local tmp_json
-        tmp_json="$(mktemp)"
-        if [[ -s "$settings_file" ]] && jq empty "$settings_file" 2>/dev/null; then
+        if [[ -s "$settings_file" ]]; then
+            if ! jq -e 'type == "object"' "$settings_file" >/dev/null 2>&1; then
+                log_warn "Existing ${settings_file} is not a valid JSON object (e.g., JSONC comments or syntax error); skipping edit to preserve your settings."
+                log_warn "Set \"colorscheme\": \"tokyonight\" manually in ${settings_file}."
+                SKIPPED_COMPONENTS+=("Micro settings.json")
+                return 0
+            fi
+            tmp_json="$(mktemp)"
             jq '.colorscheme = "tokyonight"' "$settings_file" > "$tmp_json"
         else
+            tmp_json="$(mktemp)"
             jq -n '{colorscheme: "tokyonight"}' > "$tmp_json"
         fi
         mv "$tmp_json" "$settings_file"
     elif command -v python3 &>/dev/null; then
-        python3 - "$settings_file" << 'PYEOF'
+        if ! python3 - "$settings_file" << 'PYEOF'
 import json
 import sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
 data = {}
-if path.exists():
+if path.exists() and path.stat().st_size > 0:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        parsed = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
-        data = {}
+        sys.exit(2)
+    if not isinstance(parsed, dict):
+        sys.exit(2)
+    data = parsed
 data["colorscheme"] = "tokyonight"
 path.write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
 PYEOF
+        then
+            log_warn "Existing ${settings_file} is not a valid JSON object; skipping edit to preserve your settings."
+            log_warn "Set \"colorscheme\": \"tokyonight\" manually in ${settings_file}."
+            SKIPPED_COMPONENTS+=("Micro settings.json")
+            return 0
+        fi
     else
         log_warn "Neither jq nor python3 found; set \"colorscheme\": \"tokyonight\" manually in ${settings_file}."
         SKIPPED_COMPONENTS+=("Micro settings.json")
@@ -256,6 +274,7 @@ configure_bat() {
 
     local bat_config_dir
     bat_config_dir="$(bat --config-dir 2>/dev/null || printf '%s\n' "${HOME}/.config/bat")"
+    [[ -n "$bat_config_dir" ]] || bat_config_dir="${HOME}/.config/bat"
     safe_copy_file "${THEMES_DIR}/bat/tokyonight_night.tmTheme" "${bat_config_dir}/themes/tokyonight_night.tmTheme"
 
     local bat_config_file="${bat_config_dir}/config"
@@ -309,13 +328,15 @@ find_p10k_theme_file() {
 
 update_zshrc_managed_block() {
     local zshrc="$1"
-    local start_marker="# >>> tokyo-night-cachyos >>>"
-    local end_marker="# <<< tokyo-night-cachyos <<<"
+    local start_marker="# >>> tokyo-night-konsole >>>"
+    local end_marker="# <<< tokyo-night-konsole <<<"
+    local legacy_start="# >>> tokyo-night-cachyos >>>"
+    local legacy_end="# <<< tokyo-night-cachyos <<<"
     local block_content
     block_content=$(cat << 'EOF'
-# >>> tokyo-night-cachyos >>>
+# >>> tokyo-night-konsole >>>
 [[ -f "$HOME/.config/zsh/tokyo-night-env.zsh" ]] && source "$HOME/.config/zsh/tokyo-night-env.zsh"
-# <<< tokyo-night-cachyos <<<
+# <<< tokyo-night-konsole <<<
 EOF
 )
 
@@ -333,6 +354,14 @@ EOF
         ' "$zshrc" > "$tmp_zshrc"
         mv "$tmp_zshrc" "$zshrc"
         log_sub "Updated managed Tokyo Night block in ~/.zshrc"
+    elif grep -Fq "$legacy_start" "$zshrc" && grep -Fq "$legacy_end" "$zshrc"; then
+        awk -v start="$legacy_start" -v end="$legacy_end" -v repl="$block_content" '
+            $0 == start { print repl; skip=1; next }
+            $0 == end   { skip=0; next }
+            !skip       { print }
+        ' "$zshrc" > "$tmp_zshrc"
+        mv "$tmp_zshrc" "$zshrc"
+        log_sub "Migrated legacy tokyo-night-cachyos block to tokyo-night-konsole in ~/.zshrc"
     elif grep -Fq "tokyo-night-env.zsh" "$zshrc"; then
         # Replace only the legacy 1-2 line sourcing snippet; preserve every other line intact.
         awk -v repl="$block_content" '
@@ -414,6 +443,14 @@ print_summary() {
 
 main() {
     print_banner
+
+    # Migrate legacy tokyo-night-cachyos state directory if present.
+    if [[ ! -f "$MANIFEST_FILE" && -f "${LEGACY_STATE_DIR}/manifest.tsv" ]]; then
+        mkdir -p "$STATE_ROOT"
+        mv "$LEGACY_STATE_DIR" "$STATE_DIR"
+        log_sub "Migrated legacy backup manifest from ${LEGACY_STATE_DIR} to ${STATE_DIR}"
+    fi
+
     mkdir -p "$STATE_DIR"
 
     if [[ -f "$MANIFEST_FILE" ]]; then
