@@ -109,3 +109,9 @@ exec zsh
 - **Distribution**: CachyOS, Arch Linux, or any Linux distribution running KDE Plasma 6.
 - **Core Packages**: `zsh`, `konsole`, `micro`, `bat`, `fastfetch`, `fzf`, `zsh-theme-powerlevel10k`.
 - **Font**: Any Nerd Font (e.g., `ttf-meslo-nerd`, `ttf-jetbrains-mono-nerd`, `ttf-firacode-nerd`).
+
+---
+
+## License
+
+MIT License. Copyright (c) 2026 Tran Quoc Hoang. See [LICENSE](LICENSE).
