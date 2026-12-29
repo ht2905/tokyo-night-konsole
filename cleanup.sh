@@ -6,7 +6,12 @@
 
 set -euo pipefail
 
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/tokyo-night-cachyos"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE_DIR="${STATE_ROOT}/tokyo-night-konsole"
+LEGACY_STATE_DIR="${STATE_ROOT}/tokyo-night-cachyos"
+if [[ ! -f "${STATE_DIR}/manifest.tsv" && -f "${LEGACY_STATE_DIR}/manifest.tsv" ]]; then
+    STATE_DIR="$LEGACY_STATE_DIR"
+fi
 BACKUP_DIR="${STATE_DIR}/original-backup"
 MANIFEST_FILE="${STATE_DIR}/manifest.tsv"
 
@@ -44,16 +49,25 @@ print_menu() {
     printf '  │          TOKYO NIGHT BACKUP & ROLLBACK UTILITY              │\n'
     printf '  ╰─────────────────────────────────────────────────────────────╯\n'
     printf '%s\n' "${C_RESET}"
-    printf 'Backup state: %s%s%s\n\n' "${C_CYAN}" "${STATE_DIR}" "${C_RESET}"
+    if [[ -f "$MANIFEST_FILE" ]]; then
+        printf 'Backup state: %s%s%s\n\n' "${C_CYAN}" "${STATE_DIR}" "${C_RESET}"
+    else
+        printf 'Legacy backups found: %s%s%s\n\n' "${C_CYAN}" "${LEGACY_DIRS[*]}" "${C_RESET}"
+    fi
     printf '%sPlease select an action:%s\n' "${C_BOLD}" "${C_RESET}"
     printf '  %s[1]%s %sFinalize & Clean Backups%s (Keep Tokyo Night active, remove backup snapshots)\n' "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}"
-    printf '  %s[2]%s %sFull Rollback%s            (Restore exact pre-install files, symlinks & Konsole default)\n' "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}"
+    if [[ -f "$MANIFEST_FILE" ]]; then
+        printf '  %s[2]%s %sFull Rollback%s            (Restore exact pre-install files, symlinks & Konsole default)\n' "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}"
+    else
+        printf '  %s[2]%s %sFull Rollback (unavailable)%s (No manifest.tsv found; legacy backups require manual restore)\n' "${C_AMBER}" "${C_RESET}" "${C_BOLD}" "${C_RESET}"
+    fi
     printf '  %s[3]%s Cancel\n\n' "${C_CYAN}" "${C_RESET}"
 }
 
 action_finalize() {
     log_step "Finalizing Tokyo Night setup and removing backup snapshots..."
     remove_dir_safely "$STATE_DIR"
+    remove_dir_safely "$LEGACY_STATE_DIR"
 
     find_legacy_backups
     local bdir
@@ -127,6 +141,18 @@ action_rollback() {
         bat cache --build >/dev/null 2>&1 || true
         log_sub "Rebuilt bat theme cache"
     fi
+
+    # Clean up empty directories created during install without touching non-empty ones.
+    local empty_dir
+    for empty_dir in \
+        "${HOME}/.config/zsh" \
+        "${HOME}/.config/micro/colorschemes" \
+        "${HOME}/.config/bat/themes" \
+        "${HOME}/.config/fastfetch" \
+        "${HOME}/.local/share/konsole"
+    do
+        rmdir "$empty_dir" 2>/dev/null || true
+    done
 
     remove_dir_safely "$STATE_DIR"
 

@@ -14,6 +14,27 @@ export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#565f89'
 # --- Bat Tokyo Night Theme ---
 export BAT_THEME="tokyonight_night"
 
+# --- Powerlevel10k fallback loader (for non-CachyOS systems) ---
+# On CachyOS or Oh My Zsh setups, p10k is already loaded before this block.
+if [[ -o interactive ]] && (( ! $+functions[p10k] )); then
+    () {
+        local -a p10k_candidates=(
+            "/usr/share/zsh-theme-powerlevel10k/powerlevel10k.zsh-theme"
+            "/usr/share/zsh/plugins/powerlevel10k/powerlevel10k.zsh-theme"
+            "${HOME}/.oh-my-zsh/custom/themes/powerlevel10k/powerlevel10k.zsh-theme"
+            "${HOME}/powerlevel10k/powerlevel10k.zsh-theme"
+        )
+        local p
+        for p in "${p10k_candidates[@]}"; do
+            if [[ -r "$p" ]]; then
+                source "$p"
+                break
+            fi
+        done
+    }
+    [[ -r "${HOME}/.p10k.zsh" ]] && source "${HOME}/.p10k.zsh"
+fi
+
 # --- Zsh Syntax Highlighting (Truecolor Tokyo Night Palette) ---
 # Declare associative array upfront so styles apply regardless of plugin load order.
 typeset -gA ZSH_HIGHLIGHT_STYLES
@@ -59,6 +80,14 @@ if [[ -o interactive && -n "${TTY:-}" && "${TOKYO_NIGHT_GREETING:-1}" != "0" ]];
         local icon mood_face greeting subline
         local current_user="${USER:-$(whoami)}"
 
+        local distro_name="Linux"
+        if [[ -r /etc/os-release ]]; then
+            local os_name="" os_pretty=""
+            os_name="$(awk -F= '$1 == "NAME" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release)"
+            os_pretty="$(awk -F= '$1 == "PRETTY_NAME" { gsub(/"/, "", $2); print $2; exit }' /etc/os-release)"
+            distro_name="${os_name:-${os_pretty:-Linux}}"
+        fi
+
         if (( hour >= 5 && hour < 12 )); then
             icon="🌅 "
             mood_face="( •̀_•́ )"
@@ -68,7 +97,7 @@ if [[ -o interactive && -n "${TTY:-}" && "${TOKYO_NIGHT_GREETING:-1}" != "0" ]];
             icon="☀️ "
             mood_face="( •̀_•́ )"
             greeting="Good afternoon, ${current_user}! Deep work session in full swing 🚀"
-            subline="CachyOS running peak performance. Stay in the zone! 🔥"
+            subline="${distro_name} running peak performance. Stay in the zone! 🔥"
         elif (( hour >= 18 && hour < 23 )); then
             icon="🌙 "
             mood_face="( -.- )"
@@ -134,9 +163,9 @@ if [[ -o interactive && -n "${TTY:-}" && "${TOKYO_NIGHT_GREETING:-1}" != "0" ]];
         (( max_inner > 84 )) && max_inner=84
         local content_width=$(( max_inner - 2 ))
 
-        local station_label="${TOKYO_NIGHT_STATION_LABEL:-CachyOS Workstation}"
+        local station_label="${TOKYO_NIGHT_STATION_LABEL:-${distro_name} Workstation}"
         local h_part1="󰄛 TOKYO NIGHT STATION"
-        local h_part2="CachyOS Linux"
+        local h_part2="${distro_name}"
         local h_part3="${station_label}"
         local header_plain header_colored
 
